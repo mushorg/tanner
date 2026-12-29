@@ -42,6 +42,42 @@ class TestBase(unittest.TestCase):
         assert_detection = {"name": "sqli", "order": 2, "payload": "sqli_test_payload"}
         self.assertDictEqual(detection, assert_detection)
 
+    def test_to_scan_value(self):
+        self.assertEqual(base.BaseHandler.to_scan_value("id=1"), "id=1")
+        self.assertEqual(base.BaseHandler.to_scan_value(None), "")
+        self.assertEqual(base.BaseHandler.to_scan_value(41), "41")
+        self.assertEqual(base.BaseHandler.to_scan_value(["a", 1]), '["a", 1]')
+        self.assertEqual(
+            base.BaseHandler.to_scan_value({"filename": "data.bin", "size": 41}),
+            '{"filename": "data.bin", "size": 41}',
+        )
+
+    def test_handle_post_non_string_values(self):
+        data = dict(
+            post_data={"file": {"filename": "data.bin", "content_type": "application/octet-stream", "size": 41}},
+            cookies={"sess_uuid": "9f82e5d0e6b64047bba996222d45e72c"},
+        )
+        scanned_values = []
+
+        async def mock_sqli_handle(attack_params, session):
+            return "sqli_test_payload"
+
+        def mock_sqli_scan(value):
+            scanned_values.append(value)
+            return dict(name="sqli", order=2)
+
+        self.handler.emulators["sqli"] = mock.Mock()
+        self.handler.emulators["sqli"].handle = mock_sqli_handle
+        self.handler.emulators["sqli"].scan = mock_sqli_scan
+        self.handler.post_emulators = ["sqli"]
+
+        detection = self.loop.run_until_complete(self.handler.handle_post(self.session, data))
+
+        self.assertEqual(
+            scanned_values, ['{"filename": "data.bin", "content_type": "application/octet-stream", "size": 41}']
+        )
+        self.assertDictEqual(detection, {"name": "sqli", "order": 2, "payload": "sqli_test_payload"})
+
     def test_handle_xss(self):
         data = dict(
             path="/index.html?id=<script>alert(1);</script>", cookies={"sess_uuid": "9f82e5d0e6b64047bba996222d45e72c"}

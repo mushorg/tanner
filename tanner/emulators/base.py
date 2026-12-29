@@ -1,3 +1,4 @@
+import json
 import mimetypes
 import re
 import urllib.parse
@@ -95,6 +96,19 @@ class BaseHandler:
         get_data = yarl.URL(path).query
         return get_data
 
+    @staticmethod
+    def to_scan_value(value):
+        """
+        Return a string form of a parameter value for the emulators
+        :param value: Parameter value from the request, which may be a dict, list, number or None for JSON POST data
+        :return: The value itself if it is a string, an empty string for None, otherwise its JSON text
+        """
+        if value is None:
+            return ""
+        if isinstance(value, str):
+            return value
+        return json.dumps(value)
+
     async def get_emulation_result(self, session, data, target_emulators):
         """
         Return emulation result for the vulnerabilty of highest order
@@ -106,15 +120,16 @@ class BaseHandler:
         detection = dict(name="unknown", order=0)
         attack_params = {}
         for param_id, param_value in data.items():
+            scan_value = self.to_scan_value(param_value)
             for emulator in target_emulators:
                 if TannerConfig.get("EMULATOR_ENABLED", emulator):
-                    possible_detection = self.emulators[emulator].scan(param_value) if param_value else None
+                    possible_detection = self.emulators[emulator].scan(scan_value) if scan_value else None
                     if possible_detection:
                         if detection["order"] < possible_detection["order"]:
                             detection = possible_detection
                         if emulator not in attack_params:
                             attack_params[emulator] = []
-                        attack_params[emulator].append(dict(id=param_id, value=param_value))
+                        attack_params[emulator].append(dict(id=param_id, value=scan_value))
 
         if detection["name"] in self.emulators:
             emulation_result = await self.emulators[detection["name"]].handle(attack_params[detection["name"]], session)
